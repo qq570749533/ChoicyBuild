@@ -24,7 +24,7 @@
 #import "CHPMachoParser.h"
 #import "../Shared.h"
 #import "../HBLogWeak.h"
-#import <rootless.h>
+#include "../ChoicyJbRoot.h"
 
 @implementation CHPTweakList
 

@@ -19,7 +19,7 @@
 // SOFTWARE.
 
 #import "Shared.h"
-#import <rootless.h>
+#include "ChoicyJbRoot.h"
 
 BOOL parseNumberBool(id number, BOOL default_)
 {

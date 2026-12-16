@@ -23,7 +23,7 @@
 #import "SpringBoard.h"
 #import "ChoicyOverrideManager.h"
 #import <UIKit/UIKit.h>
-#import <rootless.h>
+#include "../ChoicyJbRoot.h"
 #import "ChoicySB.h"
 
 NSBundle *CHBundle;

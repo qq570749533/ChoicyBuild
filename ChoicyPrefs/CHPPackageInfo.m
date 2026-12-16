@@ -20,7 +20,7 @@
 
 #import "CHPPackageInfo.h"
 #import "CHPTweakList.h"
-#import <rootless.h>
+#include "../ChoicyJbRoot.h"
 
 NSDictionary *g_packageNamesByIdentifier;
 NSArray *g_packageInfos;
