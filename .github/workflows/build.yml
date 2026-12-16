@@ -10,11 +10,6 @@ on:
 permissions:
   contents: write
 
-env:
-  HOMEBREW_NO_AUTO_UPDATE: 1
-  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
-  THEOS: ${{ github.workspace }}/theos-roothide
-
 jobs:
   build:
     name: Build (${{ matrix.build_variant }})
@@ -26,25 +21,13 @@ jobs:
       matrix:
         include:
           - build_variant: roothide
-          # - build_variant: rootless
-          # - build_variant: rootful
 
     steps:
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.4'
-
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Setup Environment
-        run: |
-          echo "$THEOS/bin" >> "$GITHUB_PATH"
-          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          echo "THEOS_IGNORE_PARALLEL_BUILDING_NOTICE=yes" >> "$HOME/.theosrc"
+          fetch-depth: 1
 
       - name: Bump Package Version
         id: bump
@@ -54,48 +37,8 @@ jobs:
           sed -i '' "s/^Version: .*/Version: ${VERSION}/" control
           echo "package_version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout Theos (RootHide)
-        uses: actions/checkout@v4
-        with:
-          repository: roothide/theos
-          path: theos-roothide
-          submodules: recursive
-
-      - name: Install iOS SDK (iPhoneOS16.5)
-        run: |
-          set -euo pipefail
-          mkdir -p "$THEOS/sdks"
-          if [ -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "iPhoneOS16.5.sdk already present"
-            exit 0
-          fi
-          SDK_STAGE="$(mktemp -d)"
-          trap 'rm -rf "$SDK_STAGE"' EXIT
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$SDK_STAGE/sdks"
-          git -C "$SDK_STAGE/sdks" sparse-checkout set iPhoneOS16.5.sdk
-          cp -R "$SDK_STAGE/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
-          ls -1 "$THEOS/sdks"
-
-      - name: Install Theos dependencies
-        run: |
-          brew install ldid dpkg xz
-          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-
-      - name: Build & install AltList framework (compile-time stub)
-        run: |
-          set -euo pipefail
-          git clone --depth 1 https://github.com/opa334/AltList /tmp/AltList
-          cd /tmp/AltList
-          make package THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e FINALPACKAGE=1
-          mkdir -p "$THEOS/lib/iphone/roothide/AltList.framework"
-          cp -R .theos/_/Library/Frameworks/AltList.framework/. "$THEOS/lib/iphone/roothide/AltList.framework/"
-          ls -R "$THEOS/lib/iphone/roothide/AltList.framework"
-
-      - name: Build Package
-        run: |
-          sh build.sh "${{ matrix.build_variant }}"
-          echo "=== .deb files ==="
-          find ./packages -name "*.deb" -type f
+      - name: Build
+        run: bash ci-build.sh "${{ matrix.build_variant }}"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
