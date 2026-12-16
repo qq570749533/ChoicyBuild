@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         build_variant: [roothide]
-        runner: [macos-15, macos-26, macos-26-xlarge]
+        runner: [macos-15, macos-26]
 
     steps:
       - name: Checkout
