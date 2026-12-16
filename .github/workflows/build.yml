@@ -12,15 +12,15 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.build_variant }})
-    runs-on: xcode-27
+    name: Build (${{ matrix.build_variant }} / ${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     outputs:
       package_version: ${{ steps.bump.outputs.package_version }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - build_variant: roothide
+        build_variant: [roothide]
+        runner: [macos-15, macos-26, macos-26-xlarge]
 
     steps:
       - name: Checkout
