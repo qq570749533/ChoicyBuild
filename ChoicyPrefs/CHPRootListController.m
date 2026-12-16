@@ -25,7 +25,7 @@
 #import <mach-o/dyld.h>
 #import "CHPPreferences.h"
 #import "../ChoicyPrefsMigrator.h"
-#import <libroot.h>
+#import <rootless.h>
 
 NSArray *dylibsBeforeChoicy;
 

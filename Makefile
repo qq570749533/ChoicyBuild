@@ -1,8 +1,12 @@
-ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
+ifneq ($(filter rootless roothide,$(THEOS_PACKAGE_SCHEME)),)
 TARGET = iphone:clang:16.5:15.0
 else
 TARGET = iphone:clang:13.7:8.0
 endif
+
+# 单切片 arm64e（Dopamine 隐根 / libhooker 环境）
+ARCHS = arm64e
+THEOS_PLATFORM_DEB_COMPRESSION_TYPE = xz
 
 include $(THEOS)/makefiles/common.mk
 

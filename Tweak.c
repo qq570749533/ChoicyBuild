@@ -25,7 +25,7 @@
 #include <libgen.h>
 #include <os/log.h>
 #include <dlfcn.h>
-#include <libroot.h>
+#include <rootless.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <ptrauth.h>

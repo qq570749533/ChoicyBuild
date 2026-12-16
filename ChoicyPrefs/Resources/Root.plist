@@ -13,22 +13,24 @@
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>label</key>
-			<string>GLOBAL_TWEAK_CONFIGURATION</string>
 			<key>detail</key>
 			<string>CHPGlobalTweakConfigurationController</string>
 			<key>isController</key>
 			<true/>
+			<key>label</key>
+			<string>GLOBAL_TWEAK_CONFIGURATION</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>PROCESS_CONFIGURATION</string>
 			<key>footerText</key>
 			<string>PROCESS_CONFIGURATION_FOOTER</string>
+			<key>label</key>
+			<string>PROCESS_CONFIGURATION</string>
 		</dict>
 		<dict>
+			<key>applicationIdentifier</key>
+			<string>com.apple.springboard</string>
 			<key>cell</key>
 			<string>PSLinkCell</string>
 			<key>detail</key>
@@ -37,18 +39,16 @@
 			<true/>
 			<key>label</key>
 			<string>SpringBoard</string>
-			<key>applicationIdentifier</key>
-			<string>com.apple.springboard</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
-			<key>label</key>
-			<string>APPLICATIONS</string>
 			<key>detail</key>
 			<string>CHPApplicationListSubcontrollerController</string>
-			<key>subcontrollerClass</key>
-			<string>CHPProcessConfigurationListController</string>
+			<key>includeIdentifiersInSearch</key>
+			<true/>
+			<key>label</key>
+			<string>APPLICATIONS</string>
 			<key>sections</key>
 			<array>
 				<dict>
@@ -60,46 +60,46 @@
 					<string>Hidden</string>
 				</dict>
 			</array>
-			<key>useSearchBar</key>
-			<true/>
 			<key>showIdentifiersAsSubtitle</key>
 			<true/>
-			<key>includeIdentifiersInSearch</key>
+			<key>subcontrollerClass</key>
+			<string>CHPProcessConfigurationListController</string>
+			<key>useSearchBar</key>
 			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>label</key>
-			<string>DAEMONS</string>
 			<key>detail</key>
 			<string>CHPDaemonListController</string>
 			<key>isController</key>
 			<true/>
+			<key>label</key>
+			<string>DAEMONS</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>label</key>
-			<string>ADDITIONAL_EXECUTABLES</string>
 			<key>detail</key>
 			<string>CHPAdditionalExecutablesListController</string>
 			<key>isController</key>
 			<true/>
+			<key>label</key>
+			<string>ADDITIONAL_EXECUTABLES</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>APP_OPTIONS</string>
 			<key>footerText</key>
 			<string>APP_OPTIONS_FOOTER</string>
+			<key>label</key>
+			<string>APP_OPTIONS</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
 			<key>PostNotification</key>
 			<string>com.opa334.choicyprefs/ReloadPrefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>key</key>
@@ -108,10 +108,10 @@
 			<string>LAUNCH_WITHOUT_TWEAKS_OPTION</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
 			<key>PostNotification</key>
 			<string>com.opa334.choicyprefs/ReloadPrefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
 			<key>default</key>
 			<false/>
 			<key>key</key>
@@ -122,68 +122,20 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>TROUBLESHOOTING</string>
 			<key>footerText</key>
 			<string>TWEAK_TROUBLESHOOTING_FOOTER</string>
+			<key>label</key>
+			<string>TROUBLESHOOTING</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSLinkCell</string>
-			<key>label</key>
-			<string>TWEAK_TROUBLESHOOTING</string>
 			<key>detail</key>
 			<string>CHPTweakTroubleshootListController</string>
 			<key>isController</key>
 			<true/>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>OTHER</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>sourceLink</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>icon</key>
-			<string>GitHub</string>
-			<key>label</key>
-			<string>SOURCE_CODE</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>openMastodon</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>icon</key>
-			<string>Mastodon</string>
-			<key>label</key>
-			<string>FOLLOW_ME_ON_MASTODON</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>donationLink</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>icon</key>
-			<string>Donate</string>
-			<key>label</key>
-			<string>DONATE</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSLinkListCell</string>
-			<key>icon</key>
-			<string>Credits</string>
-			<key>defaults</key>
-			<string>com.opa334.safariplusprefs</string>
-			<key>detail</key>
-			<string>CHPCreditsListController</string>
-			<key>label</key>
-			<string>CREDITS</string>
+			<string>TWEAK_TROUBLESHOOTING</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -194,19 +146,13 @@
 			<string>resetPreferences</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>RESET_PREFERENCES</string>
 			<key>cellClass</key>
 			<string>CHPDestructiveTableCell</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>© 2019-2024 Lars Fröder (opa334)</string>
+			<key>label</key>
+			<string>RESET_PREFERENCES</string>
 		</dict>
 	</array>
 	<key>title</key>
-	<string>Choicy</string>
+	<string>屏蔽越狱</string>
 </dict>
 </plist>

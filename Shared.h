@@ -21,7 +21,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <Foundation/Foundation.h>
 #import <HBLog.h>
-#import <libroot.h>
+#import <rootless.h>
 
 extern NSBundle *CHBundle;
 extern NSString *localize(NSString *key);

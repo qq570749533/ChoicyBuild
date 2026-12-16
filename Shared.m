@@ -19,24 +19,20 @@
 // SOFTWARE.
 
 #import "Shared.h"
-#import "libroot.h"
+#import <rootless.h>
 
 BOOL parseNumberBool(id number, BOOL default_)
 {
 	if (!number) return default_;
 	if (![number isKindOfClass:[NSNumber class]]) return default_;
-
-	NSNumber *numberNum = number;
-	return numberNum.boolValue;
+	return ((NSNumber *)number).boolValue;
 }
 
 NSInteger parseNumberInteger(id number, NSInteger default_)
 {
 	if (!number) return default_;
 	if (![number isKindOfClass:[NSNumber class]]) return default_;
-
-	NSNumber *numberNum = number;
-	return numberNum.integerValue;
+	return ((NSNumber *)number).integerValue;
 }
 
 NSString *localize(NSString *key)

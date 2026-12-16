@@ -24,7 +24,7 @@
 #import "CHPMachoParser.h"
 #import "../Shared.h"
 #import "../HBLogWeak.h"
-#import <libroot.h>
+#import <rootless.h>
 
 @implementation CHPTweakList
 
@@ -41,8 +41,21 @@
 
 + (NSArray *)possibleInjectionLibrariesPaths
 {
-	// /Library and /usr always gets converted to rootless paths on xina, so this workaround is neccessary
-	return @[[@"/" stringByAppendingString:@"Library/MobileSubstrate/DynamicLibraries"], [@"/" stringByAppendingString:@"usr/lib/TweakInject"], @"/var/jb/Library/MobileSubstrate/DynamicLibraries", @"/var/jb/usr/lib/TweakInject"];
+	// jbroot-based 逻辑路径，由对应 scheme 的路径宏转换为真实可访问路径；
+	// /var/jb 两条为 rootless/rootful 遗留候选，保持原裸路径。
+	// 结果只解析一次并缓存：isTweakLibraryPath 会在每个安装包清单的逐行判定中被调用，
+	// 避免重复构造数组与重复解析 jbroot。
+	static NSArray *paths = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		paths = @[
+			JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries"),
+			JBROOT_PATH_NSSTRING(@"/usr/lib/TweakInject"),
+			@"/var/jb/Library/MobileSubstrate/DynamicLibraries",
+			@"/var/jb/usr/lib/TweakInject"
+		];
+	});
+	return paths;
 }
 
 + (NSString *)injectionLibrariesPath
