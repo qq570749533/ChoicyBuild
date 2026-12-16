@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.build_variant }})
-    runs-on: macos-26
+    runs-on: xcode-27
     outputs:
       package_version: ${{ steps.bump.outputs.package_version }}
     strategy:
