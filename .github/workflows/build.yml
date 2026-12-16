@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.build_variant }})
-    runs-on: macos-15-intel
+    runs-on: macos-15
     outputs:
       package_version: ${{ steps.bump.outputs.package_version }}
     strategy:

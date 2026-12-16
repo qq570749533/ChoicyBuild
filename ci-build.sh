@@ -25,7 +25,7 @@ cd "$project_dir"
 # Homebrew's `make` formula ships the gmake binary required by the Theos
 # aggregate packaging step.
 brew update >/dev/null
-brew install ldid dpkg make xz
+brew install ldid dpkg make
 echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 command -v gmake || { echo "error: gmake not found after installing make" >&2; exit 1; }
 
