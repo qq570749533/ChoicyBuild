@@ -114,6 +114,13 @@ done
 cp deps/roothide/roothide/libroothide.tbd \
    /opt/theos/vendor/lib/iphone/roothide/libroothide.tbd
 
+# 上游 mainline theos 无条件给 iphone 链 -lroot（不认识 roothide）。在 roothide
+# 搜索路径下再放一个 libroot.tbd 指向 libroothide 桩，使 -lroot 优先命中这里，
+# 产物 LC_LOAD_DYLIB 记成 libroothide.dylib（真机 roothide 确定存在并导出 _jbroot），
+# 而不是 rootless 桩的 /var/jb/.../libroot.dylib。
+cp deps/roothide/roothide/libroothide.tbd \
+   /opt/theos/vendor/lib/iphone/roothide/libroot.tbd
+
 # libroot.tbd — rootless scheme links -lroot. Stub the same path-resolution
 # symbols exported by libroothide so rootless builds link cleanly.
 cat > /opt/theos/vendor/lib/libroot.tbd <<'TBD'

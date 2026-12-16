@@ -29,12 +29,11 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: Bump Package Version
+      - name: Resolve Package Version
         id: bump
         run: |
-          VERSION="${{ github.run_number }}"
+          VERSION="$(sed -n 's/^Version: //p' control | tr -d '[:space:]')"
           echo "Using version: $VERSION"
-          sed -i '' "s/^Version: .*/Version: ${VERSION}/" control
           echo "package_version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build
