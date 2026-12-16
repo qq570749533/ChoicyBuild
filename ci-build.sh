@@ -37,6 +37,14 @@ if [ ! -d /opt/theos ]; then
 fi
 export THEOS=/opt/theos
 
+# ---- Logos submodule --------------------------------------------------------
+# theos 浅克隆不递归初始化子模块，vendor/logos 为空会断 bin/logos.pl 符号
+# 链接（.x 预处理报 No such file or directory / Error 127）。单独补齐 logos。
+if [ ! -f /opt/theos/vendor/logos/bin/logos.pl ]; then
+  rm -rf /opt/theos/vendor/logos
+  git clone --depth=1 https://github.com/theos/logos.git /opt/theos/vendor/logos
+fi
+
 # ---- Supplementary headers (Preferences / rootless) -------------------------
 if [ ! -f /opt/theos/vendor/include/substrate.h ] || \
    [ ! -f /opt/theos/vendor/include/Preferences/Preferences.h ]; then
