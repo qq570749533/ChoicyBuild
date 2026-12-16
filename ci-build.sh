@@ -101,6 +101,15 @@ for S in roothide rootless; do
      /opt/theos/vendor/lib/iphone/$S/libsubstrate.tbd
 done
 
+# CydiaSubstrate.framework 桩 — logos tweak 按 framework 名 auto-link；
+# 浅克隆的 theos 不带该 framework，需从 deps 铺到各 scheme 库路径，否则
+# 报 "framework 'CydiaSubstrate' not found" 且 MSHookMessageEx undefined。
+for S in roothide rootless; do
+  mkdir -p /opt/theos/vendor/lib/iphone/$S/CydiaSubstrate.framework
+  cp deps/substrate/CydiaSubstrate.framework/CydiaSubstrate.tbd \
+     /opt/theos/vendor/lib/iphone/$S/CydiaSubstrate.framework/CydiaSubstrate.tbd
+done
+
 # libroothide.tbd — roothide scheme links -lroothide.
 cp deps/roothide/roothide/libroothide.tbd \
    /opt/theos/vendor/lib/iphone/roothide/libroothide.tbd
