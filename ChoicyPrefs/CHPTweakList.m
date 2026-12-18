@@ -41,42 +41,23 @@
 
 + (NSArray *)possibleInjectionLibrariesPaths
 {
-	// jbroot-based 逻辑路径，由对应 scheme 的路径宏转换为真实可访问路径；
-	// /var/containers/Bundle/tweaksupport 与 /var/jb 两条为裸路径兜底。
-	// 结果只解析一次并缓存：isTweakLibraryPath 会在每个安装包清单的逐行判定中被调用，
-	// 避免重复构造数组与重复解析 jbroot。
+	// 候选目录由统一的越狱根列表生成：每个根下可能的位置各一条，
+	// 结果缓存一次（isTweakLibraryPath 会在每个安装包清单的逐行判定中被调用）。
 	static NSArray *paths = nil;
 	static dispatch_once_t onceToken;
 	dispatch_once(&onceToken, ^{
-		NSArray *candidates = @[
-			JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries"),
-			JBROOT_PATH_NSSTRING(@"/usr/lib/TweakInject"),
-			@"/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries",
-			@"/var/containers/Bundle/tweaksupport/usr/lib/TweakInject",
-			@"/var/containers/Bundle/Application/.jbroot/Library/MobileSubstrate/DynamicLibraries",
-			@"/var/containers/Bundle/Application/.jbroot/usr/lib/TweakInject",
-			@"/var/jb/Library/MobileSubstrate/DynamicLibraries",
-			@"/var/jb/usr/lib/TweakInject"
-		];
-
-		NSMutableArray *unique = [NSMutableArray new];
-		for (NSString *candidate in candidates) {
-			if (![candidate isKindOfClass:[NSString class]] || candidate.length == 0) continue;
-			if ([unique containsObject:candidate]) continue;
-			[unique addObject:candidate];
+		NSMutableArray *candidates = [NSMutableArray new];
+		for (NSString *root in ChoicyCandidateJailbreakRoots()) {
+			for (NSString *suffix in @[@"/Library/MobileSubstrate/DynamicLibraries", @"/usr/lib/TweakInject"]) {
+				NSString *candidate = [root stringByAppendingString:suffix];
+				if (![candidates containsObject:candidate]) {
+					[candidates addObject:candidate];
+				}
+			}
 		}
-		paths = [unique copy];
+		paths = [candidates copy];
 	});
 	return paths;
-}
-
-+ (NSArray *)existingInjectionLibrariesPaths
-{
-	// 这里刻意不做 fileExistsAtPath / isDirectory 预判。
-	// roothide 的文件系统映射由 libroot 在调用层完成，stat 类接口不一定被完整覆盖，
-	// 预判一旦失败就会把真实存在的插件目录判掉，页面表现就是插件列表整片空白。
-	// 直接把全部候选交给枚举，枚举不到的目录自然贡献 0 条。
-	return [self possibleInjectionLibrariesPaths];
 }
 
 + (NSArray *)entriesOfDirectory:(NSString *)directory
@@ -101,19 +82,19 @@
 
 + (NSString *)injectionLibrariesPath
 {
-	NSArray *existing = [self existingInjectionLibrariesPaths];
+	NSArray *candidates = [self possibleInjectionLibrariesPaths];
 
 	// 关键：不能只取"第一个存在的目录"。roothide 下 /var/jb 常常存在但为空，
 	// 一旦命中它，插件列表就会整片空白（看起来像排除功能失效）。
 	// 这里优先返回真正读得到内容的那一个。
-	for (NSString *directory in existing) {
+	for (NSString *directory in candidates) {
 		if ([self entriesOfDirectory:directory].count > 0) {
 			return directory;
 		}
 	}
 
 	// 抛异常会让整个 specifiers 构建中断（页面全空白），改为返回 nil 由调用方降级。
-	return existing.firstObject;
+	return candidates.firstObject;
 }
 
 + (BOOL)isTweakLibraryPath:(NSString *)path
@@ -164,7 +145,7 @@
 	NSMutableSet *seenDylibNames = [NSMutableSet new];
 	NSMutableArray *report = [NSMutableArray new];
 
-	NSArray *directories = [CHPTweakList existingInjectionLibrariesPaths];
+	NSArray *directories = [CHPTweakList possibleInjectionLibrariesPaths];
 
 	// 遍历所有存在的候选目录取并集：不同越狱（roothide / rootless / rootful）
 	// 插件可能落在其中任意一个，且可能有一个是存在但为空的空壳目录。

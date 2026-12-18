@@ -28,7 +28,6 @@
 @property (nonatomic, copy) NSString *enumerationDiagnostics;
 + (NSArray *)possibleInjectionLibrariesPaths;
 + (NSString *)injectionLibrariesPath;
-+ (NSArray *)existingInjectionLibrariesPaths;
 + (NSArray *)entriesOfDirectory:(NSString *)directory;
 + (BOOL)isTweakLibraryPath:(NSString *)path;
 + (NSURL *)injectionLibrariesURL;

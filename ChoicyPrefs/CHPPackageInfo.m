@@ -24,6 +24,7 @@
 
 NSDictionary *g_packageNamesByIdentifier;
 NSArray *g_packageInfos;
+static NSString *g_activeDpkgInfoDirectory;
 
 @implementation CHPPackageInfo
 
@@ -45,21 +46,14 @@ NSArray *g_packageInfos;
 	static NSArray *paths = nil;
 	static dispatch_once_t onceToken;
 	dispatch_once(&onceToken, ^ {
-		NSArray *candidates = @[
-			JBROOT_PATH_NSSTRING(@"/var/lib/dpkg/info"),
-			@"/var/containers/Bundle/tweaksupport/var/lib/dpkg/info",
-			@"/var/containers/Bundle/Application/.jbroot/var/lib/dpkg/info",
-			@"/var/jb/var/lib/dpkg/info",
-			@"/var/lib/dpkg/info"
-		];
-
-		NSMutableArray *unique = [NSMutableArray new];
-		for (NSString *candidate in candidates) {
-			if (![candidate isKindOfClass:[NSString class]] || candidate.length == 0) continue;
-			if ([unique containsObject:candidate]) continue;
-			[unique addObject:candidate];
+		NSMutableArray *candidates = [NSMutableArray new];
+		for (NSString *root in ChoicyCandidateJailbreakRoots()) {
+			NSString *candidate = [root stringByAppendingString:@"/var/lib/dpkg/info"];
+			if (![candidates containsObject:candidate]) {
+				[candidates addObject:candidate];
+			}
 		}
-		paths = [unique copy];
+		paths = [candidates copy];
 	});
 	return paths;
 }
@@ -94,6 +88,9 @@ NSArray *g_packageInfos;
 				}
 			}
 		}];
+
+		// dpkg 数据库只存在一份，读到就不再试后面的候选。
+		break;
 	}
 
 	g_packageNamesByIdentifier = packageNamesByIdentifierM.copy;
@@ -103,24 +100,33 @@ NSArray *g_packageInfos;
 {
 	//Load all packages that have a dylib into g_packageInfos
 	NSMutableArray *packageInfos = [NSMutableArray new];
-	NSMutableSet *seenIdentifiers = [NSMutableSet new];
 
-	for (NSString *infoDirectory in [self candidateDpkgInfoDirectories]) {
+	// dpkg 数据库实际只存在于一个位置。先按候选顺序找出真正含 .list 的目录，
+	// 记下来供后续按包读取 .list 使用，避免每个包都把全部候选举一遍。
+	NSString *infoDirectory = g_activeDpkgInfoDirectory;
+	if (!infoDirectory) {
+		for (NSString *candidate in [self candidateDpkgInfoDirectories]) {
+			for (NSString *filename in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:candidate error:nil]) {
+				if ([filename hasSuffix:@".list"]) {
+					infoDirectory = candidate;
+					break;
+				}
+			}
+			if (infoDirectory) break;
+		}
+		g_activeDpkgInfoDirectory = infoDirectory;
+	}
+
+	if (infoDirectory) {
 		NSDirectoryEnumerator *dirEnum = [[NSFileManager defaultManager] enumeratorAtPath:infoDirectory];
-		if (!dirEnum) continue;
-
 		NSString *filename;
 		while (filename = [dirEnum nextObject]) {
-			if ([filename hasSuffix:@".list"]) {
-				NSString *packageID = [filename stringByDeletingPathExtension];
-				if ([seenIdentifiers containsObject:packageID]) continue;
-				[seenIdentifiers addObject:packageID];
+			if (![filename hasSuffix:@".list"]) continue;
 
-				CHPPackageInfo *packageInfo = [[CHPPackageInfo alloc] initWithPackageIdentifier:packageID];
-				// Filter out packages that do not have tweaks associated
-				if (packageInfo.tweakDylibs.count) {
-					[packageInfos addObject:packageInfo];
-				}
+			CHPPackageInfo *packageInfo = [[CHPPackageInfo alloc] initWithPackageIdentifier:[filename stringByDeletingPathExtension]];
+			// Filter out packages that do not have tweaks associated
+			if (packageInfo.tweakDylibs.count) {
+				[packageInfos addObject:packageInfo];
 			}
 		}
 	}
@@ -178,7 +184,13 @@ NSArray *g_packageInfos;
 	NSMutableArray *tweakDylibsM = [NSMutableArray new];
 	NSMutableSet *seenDylibNames = [NSMutableSet new];
 
-	for (NSString *infoDirectory in [CHPPackageInfo candidateDpkgInfoDirectories]) {
+	NSMutableArray *directories = [NSMutableArray new];
+	if (g_activeDpkgInfoDirectory) [directories addObject:g_activeDpkgInfoDirectory];
+	for (NSString *candidate in [CHPPackageInfo candidateDpkgInfoDirectories]) {
+		if (![directories containsObject:candidate]) [directories addObject:candidate];
+	}
+
+	for (NSString *infoDirectory in directories) {
 		NSString *dpkgInfoPath = [infoDirectory stringByAppendingPathComponent:[_identifier stringByAppendingString:@".list"]];
 		NSString *dpkgInfo = [NSString stringWithContentsOfFile:dpkgInfoPath encoding:NSUTF8StringEncoding error:nil];
 		if (dpkgInfo.length == 0) continue;
