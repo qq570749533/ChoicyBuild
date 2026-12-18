@@ -42,18 +42,28 @@
 + (NSArray *)possibleInjectionLibrariesPaths
 {
 	// jbroot-based 逻辑路径，由对应 scheme 的路径宏转换为真实可访问路径；
-	// /var/jb 两条为 rootless/rootful 遗留候选，保持原裸路径。
+	// /var/containers/Bundle/tweaksupport 与 /var/jb 两条为裸路径兜底。
 	// 结果只解析一次并缓存：isTweakLibraryPath 会在每个安装包清单的逐行判定中被调用，
 	// 避免重复构造数组与重复解析 jbroot。
 	static NSArray *paths = nil;
 	static dispatch_once_t onceToken;
 	dispatch_once(&onceToken, ^{
-		paths = @[
+		NSArray *candidates = @[
 			JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries"),
 			JBROOT_PATH_NSSTRING(@"/usr/lib/TweakInject"),
+			@"/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries",
+			@"/var/containers/Bundle/tweaksupport/usr/lib/TweakInject",
 			@"/var/jb/Library/MobileSubstrate/DynamicLibraries",
 			@"/var/jb/usr/lib/TweakInject"
 		];
+
+		NSMutableArray *unique = [NSMutableArray new];
+		for (NSString *candidate in candidates) {
+			if (![candidate isKindOfClass:[NSString class]] || candidate.length == 0) continue;
+			if ([unique containsObject:candidate]) continue;
+			[unique addObject:candidate];
+		}
+		paths = [unique copy];
 	});
 	return paths;
 }
@@ -61,12 +71,15 @@
 + (NSString *)injectionLibrariesPath
 {
 	for (NSString *possibleInjectionLibrariesPath in [self possibleInjectionLibrariesPaths]) {
-		if ([[NSFileManager defaultManager] fileExistsAtPath:possibleInjectionLibrariesPath]) {
+		BOOL isDirectory = NO;
+		if ([[NSFileManager defaultManager] fileExistsAtPath:possibleInjectionLibrariesPath isDirectory:&isDirectory] && isDirectory) {
 			return possibleInjectionLibrariesPath;
 		}
 	}
 
-	@throw [[NSException alloc] initWithName:@"TweakDirectoryException" reason:[NSString stringWithFormat:@"Unable to locate tweak installation directory"] userInfo:nil];
+	// 这里不能抛异常：specifiers 构建过程中抛出会让整个页面直接失败（表现为列表全空白），
+	// 返回 nil 后由调用方降级成空列表，至少页面其余分组仍可正常显示。
+	return nil;
 }
 
 + (BOOL)isTweakLibraryPath:(NSString *)path
@@ -82,7 +95,17 @@
 
 + (NSURL *)injectionLibrariesURL
 {
-	return [NSURL fileURLWithPath:[self injectionLibrariesPath]].URLByResolvingSymlinksInPath;
+	NSString *path = [self injectionLibrariesPath];
+	if (!path) return nil;
+
+#if defined(ROOTHIDE_BUILD) || defined(ROOTLESS_BUILD)
+	// jbroot 路径是进程内虚拟路径，由 libroot/roothide 在文件系统调用层映射到真实目录。
+	// 对它做 realpath 会得到沙盒进程不可直接访问的真实路径，随后目录枚举返回空，
+	// 设置页的插件列表（含"插件故障排除"里的软件包列表）就整片空白，无法勾选排除。
+	return [NSURL fileURLWithPath:path isDirectory:YES];
+#else
+	return [NSURL fileURLWithPath:path].URLByResolvingSymlinksInPath;
+#endif
 }
 
 - (instancetype)init
@@ -97,7 +120,27 @@
 - (void)updateTweakList
 {
 	NSMutableArray *tweakListM = [NSMutableArray new];
-	NSArray *dynamicLibraries = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[CHPTweakList injectionLibrariesURL] includingPropertiesForKeys:nil options:0 error:nil];
+
+	NSURL *directoryURL = [CHPTweakList injectionLibrariesURL];
+	if (!directoryURL) {
+		HBLogDebugWeak(@"Choicy: unable to locate tweak directory, candidates: %@", [CHPTweakList possibleInjectionLibrariesPaths]);
+		self.tweakList = @[];
+		return;
+	}
+
+	NSError *enumerationError = nil;
+	NSArray *dynamicLibraries = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:directoryURL includingPropertiesForKeys:nil options:0 error:&enumerationError];
+
+	if (!dynamicLibraries) {
+		// URL 枚举在部分越狱环境（jdroot 虚拟路径 / 沙盒差异）下会失败，退回 path 枚举再试一次。
+		HBLogDebugWeak(@"Choicy: contentsOfDirectoryAtURL failed for %@ (%@), retrying with path API", directoryURL.path, enumerationError);
+		NSMutableArray *urls = [NSMutableArray new];
+		for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directoryURL.path error:&enumerationError]) {
+			[urls addObject:[directoryURL URLByAppendingPathComponent:name]];
+		}
+		dynamicLibraries = [urls copy];
+		HBLogDebugWeak(@"Choicy: path API returned %lu entries for %@ (%@)", (unsigned long)dynamicLibraries.count, directoryURL.path, enumerationError);
+	}
 
 	for (NSURL *URL in dynamicLibraries) {
 		if ([[URL pathExtension] isEqualToString:@"plist"]) {

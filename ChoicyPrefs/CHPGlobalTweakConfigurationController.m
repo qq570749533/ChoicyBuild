@@ -60,6 +60,14 @@
 
 		CHPTweakList *sharedTweakList = [CHPTweakList sharedInstance];
 
+		if (sharedTweakList.tweakList.count == 0) {
+			// 列表读不到时给出明确提示，避免用户误以为"本机没有插件可排除"。
+			PSSpecifier *emptyHintSpecifier = [PSSpecifier emptyGroupSpecifier];
+			NSString *directory = [CHPTweakList injectionLibrariesPath] ?: @"(not found)";
+			[emptyHintSpecifier setProperty:[NSString stringWithFormat:@"未能读取插件目录：%@", directory] forKey:@"footerText"];
+			[_specifiers addObject:emptyHintSpecifier];
+		}
+
 		__block BOOL atLeastOneTweakDisabled = NO;
 
 		[sharedTweakList.tweakList enumerateObjectsUsingBlock:^(CHPTweakInfo *tweakInfo, NSUInteger idx, BOOL *stop) {
