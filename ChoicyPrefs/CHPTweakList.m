@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 #import "CHPTweakList.h"
+#import <unistd.h>
 #import "CHPTweakInfo.h"
 #import "CHPDaemonInfo.h"
 #import "CHPMachoParser.h"
@@ -157,7 +158,10 @@
 			if (![[URL pathExtension] isEqualToString:@"plist"]) continue;
 
 			NSURL *dylibURL = [[URL URLByDeletingPathExtension] URLByAppendingPathExtension:@"dylib"];
-			if (![dylibURL checkResourceIsReachableAndReturnError:nil]) continue;
+			// 不用 checkResourceIsReachableAndReturnError：它走 NSURL 的 stat 路径，
+			// 越狱的路径映射未必覆盖到，会把真实存在的 dylib 判成不存在，
+			// 结果就是目录里明明有插件、列表却一条都出不来。
+			if (access(dylibURL.path.UTF8String, F_OK) != 0) continue;
 
 			NSString *dylibName = [[dylibURL.path lastPathComponent] stringByDeletingPathExtension];
 			if ([seenDylibNames containsObject:dylibName]) continue;
@@ -169,18 +173,21 @@
 			addedCount++;
 		}
 
-		[report addObject:[NSString stringWithFormat:@"%@ → %lu 条",
+		[report addObject:[NSString stringWithFormat:@"%@ → %lu/%lu 条（匹配/总数）",
 					[directory stringByReplacingOccurrencesOfString:@"/var/containers/Bundle/tweaksupport" withString:@"$JBROOT"],
-					(unsigned long)addedCount]];
+					(unsigned long)addedCount, (unsigned long)entries.count]];
 	}
 
+	NSString *ownRoot = ChoicyResolvedJailbreakRoot();
 	if (directories.count == 0) {
-		self.enumerationDiagnostics = [NSString stringWithFormat:@"未找到插件目录\njbroot: %@\n候选: %@",
-					JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries"),
-					[CHPTweakList possibleInjectionLibrariesPaths]];
+		self.enumerationDiagnostics = [NSString stringWithFormat:@"未找到插件目录\n自身根: %@\njbroot: %@",
+					ownRoot.length ? ownRoot : @"(unknown)",
+					JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries")];
 	}
 	else {
-		self.enumerationDiagnostics = [report componentsJoinedByString:@"\n"];
+		self.enumerationDiagnostics = [NSString stringWithFormat:@"自身根: %@\n%@",
+					ownRoot.length ? ownRoot : @"(unknown)",
+					[report componentsJoinedByString:@"\n"]];
 	}
 
 	HBLogDebugWeak(@"Choicy: tweak enumeration\n%@", self.enumerationDiagnostics);

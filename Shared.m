@@ -21,6 +21,40 @@
 #import "Shared.h"
 #include "ChoicyJbRoot.h"
 
+#import <dlfcn.h>
+
+/*
+ * 从自身镜像的真实路径反推越狱根。
+ *
+ * ChoicyPrefs.bundle 就装在越狱根的 Library/PreferenceBundles 下，dladdr 拿到的
+ * 是该 bundle 的镜像路径。它能被 dyld 成功加载，说明这条路径在本进程里一定可访问，
+ * 因此"镜像路径截掉越狱内相对部分"得到的根，比 jbroot() 或任何硬编码常量都可靠：
+ * 不同 RootHide / rootless 布局下根的真实位置（/var/containers/Bundle/tweaksupport、
+ * /private/preboot/<uuid>/... 等）各不相同，猜路径必然有踩空的一天。
+ */
+NSString *ChoicyResolvedJailbreakRoot(void)
+{
+	static NSString *root = nil;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^ {
+		root = @"";
+		Dl_info info;
+		if (dladdr((void *)ChoicyResolvedJailbreakRoot, &info) != 0 && info.dli_fname) {
+			NSString *imagePath = [NSString stringWithUTF8String:info.dli_fname];
+			// 自身可能位于 <root>/Library/... 或 <root>/usr/lib/...
+			for (NSString *marker in @[@"/Library/PreferenceBundles/", @"/Library/PreferenceLoader/", @"/Library/MobileSubstrate/", @"/Library/Frameworks/", @"/usr/lib/"]) {
+				NSRange range = [imagePath rangeOfString:marker];
+				if (range.location != NSNotFound) {
+					root = [imagePath substringToIndex:range.location];
+					break;
+				}
+			}
+		}
+	});
+	return root;
+}
+
+
 BOOL parseNumberBool(id number, BOOL default_)
 {
 	if (!number) return default_;

@@ -35,9 +35,18 @@
  * 避免 dpkg 目录、插件目录等多处各写一份硬编码列表。
  */
 #ifdef __OBJC__
+/* 定义在 Shared.m：由自身镜像的真实路径反推越狱根 */
+NSString *ChoicyResolvedJailbreakRoot(void);
+
 static inline NSArray<NSString *> *ChoicyCandidateJailbreakRoots(void)
 {
 	NSMutableArray *roots = [NSMutableArray new];
+
+	// 第一位用自身镜像反推出的真实根，它在本进程里必然可访问。
+	NSString *ownRoot = ChoicyResolvedJailbreakRoot();
+	if (ownRoot.length > 1 && ![roots containsObject:ownRoot]) {
+		[roots addObject:ownRoot];
+	}
 
 #ifdef ROOTHIDE_BUILD
 	NSString *jbrootPath = jbroot(@"");
