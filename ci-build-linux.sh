@@ -36,6 +36,23 @@ if [ ! -d /opt/theos ]; then
 fi
 export THEOS=/opt/theos
 
+# ---- Linux 工具链落位 --------------------------------------------------------
+# theos 的 Linux 规则固定从 toolchain/linux/iphone/bin 取编译器，
+# 浅克隆里没有这个子模块，这里把系统 clang/llvm 链接进去。
+TC=/opt/theos/toolchain/linux/iphone/bin
+mkdir -p "$TC"
+ln -sf "$(command -v clang)" "$TC/clang"
+ln -sf "$(command -v clang++)" "$TC/clang++" 2>/dev/null || ln -sf "$(command -v clang)" "$TC/clang++"
+ln -sf "$(command -v ld64.lld)" "$TC/ld64.lld"
+ln -sf "$(command -v ld64.lld)" "$TC/ld"
+ln -sf "$(command -v llvm-strip-18 || command -v llvm-strip)" "$TC/strip"
+ln -sf "$(command -v /usr/local/bin/ldid)" "$TC/ldid"
+ln -sf "$(command -v llvm-nm-18 || command -v llvm-nm)" "$TC/nm"
+ln -sf "$(command -v llvm-objdump-18 || command -v llvm-objdump)" "$TC/objdump"
+ln -sf "$(command -v llvm-ar-18 || command -v llvm-ar)" "$TC/ar"
+ln -sf "$(command -v llvm-ranlib-18 || command -v llvm-ranlib)" "$TC/ranlib"
+ls "$TC"
+
 # ---- Logos submodule --------------------------------------------------------
 # theos 浅克隆不递归初始化子模块，vendor/logos 为空会断 bin/logos.pl 符号
 # 链接（.x 预处理报 No such file or directory / Error 127）。单独补齐 logos。
