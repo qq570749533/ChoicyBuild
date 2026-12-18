@@ -21,7 +21,8 @@ jobs:
       matrix:
         build_variant: [roothide]
         # 只留实测能稳定领到的池子；macos-26/xcode-27 排队严重，xlarge 无权限
-        runner: [macos-15, macos-latest]
+        # 单跑 macos-latest：两个 job 抢同一池子只会互相排队
+        runner: [macos-latest]
 
     steps:
       - name: Checkout
