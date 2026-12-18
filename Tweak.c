@@ -145,6 +145,12 @@ void load_process_preferences(plist_object_t *preferencesDict, plist_object_t *p
 			if (allowedTweaksArr) {
 				gAllowedTweaks = string_list_create_from_plist_array(allowedTweaksArr);
 			}
+			else {
+				// 允许模式下一个插件都没勾选时，偏好里根本不会有 allowedTweaks 键。
+				// 这里必须建一个空列表（语义：除勾选者外一律不加载），
+				// 否则 gAllowedTweaks 为 NULL，下面的放行判定会被整体跳过，导致"自定义允许"完全失效。
+				gAllowedTweaks = string_list_create();
+			}
 		}
 	}
 }
