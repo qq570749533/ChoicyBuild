@@ -53,6 +53,8 @@
 			JBROOT_PATH_NSSTRING(@"/usr/lib/TweakInject"),
 			@"/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries",
 			@"/var/containers/Bundle/tweaksupport/usr/lib/TweakInject",
+			@"/var/containers/Bundle/Application/.jbroot/Library/MobileSubstrate/DynamicLibraries",
+			@"/var/containers/Bundle/Application/.jbroot/usr/lib/TweakInject",
 			@"/var/jb/Library/MobileSubstrate/DynamicLibraries",
 			@"/var/jb/usr/lib/TweakInject"
 		];
@@ -117,6 +119,13 @@
 + (BOOL)isTweakLibraryPath:(NSString *)path
 {
 	if (![path.pathExtension isEqualToString:@"dylib"]) return NO;
+
+	// dpkg 的 .list 里记录的是相对 jbroot 的逻辑路径（/Library/...、./Library/...），
+	// 也可能是带 /var/jb 或 $JBROOT 前缀的绝对路径。不同越狱上逐字符比对前缀会漏判，
+	// 导致包被判定为"不含插件"而从列表里整批过滤掉。这里按关键目录片段判定，
+	// 与注入侧 dylib_is_tweak 的判据保持一致。
+	if ([path containsString:@"/MobileSubstrate/DynamicLibraries/"]) return YES;
+	if ([path containsString:@"/TweakInject/"]) return YES;
 
 	for (NSString *possibleInjectionLibrariesPath in [self possibleInjectionLibrariesPaths]) {
 		if ([path hasPrefix:possibleInjectionLibrariesPath]) return YES;

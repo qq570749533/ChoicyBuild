@@ -387,6 +387,12 @@
 			PSSpecifier *packageSpecifier = [self newSpecifierForPackage:packageInfo];
 			[_specifiers addObject:packageSpecifier];
 		}];
+
+		if (_packageList.count == 0) {
+			PSSpecifier *emptyHintSpecifier = [PSSpecifier emptyGroupSpecifier];
+			[emptyHintSpecifier setProperty:[NSString stringWithFormat:@"未能读取软件包列表\n%@", [CHPPackageInfo diagnostics]] forKey:@"footerText"];
+			[_specifiers addObject:emptyHintSpecifier];
+		}
 	}
 
 	return _specifiers;

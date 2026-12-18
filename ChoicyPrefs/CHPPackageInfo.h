@@ -24,6 +24,9 @@
 @property (nonatomic, readonly) NSString *identifier;
 @property (nonatomic, readonly) NSString *name;
 @property (nonatomic, readonly) NSArray *tweakDylibs;
++ (void)ensureLoaded;
++ (NSArray *)candidateDpkgInfoDirectories;
++ (NSString *)diagnostics;
 + (NSArray *)allInstalledPackages;
 - (instancetype)initWithPackageIdentifier:(NSString *)packageID;
 + (instancetype)fetchPackageInfoForDylibName:(NSString *)dylibName;
