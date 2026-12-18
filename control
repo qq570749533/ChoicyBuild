@@ -1,7 +1,7 @@
 Package: com.opa334.choicy
 Name: Choicy
 Depends: mobilesubstrate, com.opa334.altlist (>=1.0.4), preferenceloader
-Version: 1.5.5-6
+Version: 1.5.5-7
 Architecture: iphoneos-arm64e
 Description: 高级调整配置！可单独为每个应用程序启用/禁用插件。
 Depiction: https://opa334.github.io/depic/Choicy/index.html

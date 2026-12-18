@@ -70,14 +70,11 @@
 
 + (NSArray *)existingInjectionLibrariesPaths
 {
-	NSMutableArray *existing = [NSMutableArray new];
-	for (NSString *path in [self possibleInjectionLibrariesPaths]) {
-		BOOL isDirectory = NO;
-		if ([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] && isDirectory) {
-			[existing addObject:path];
-		}
-	}
-	return [existing copy];
+	// 这里刻意不做 fileExistsAtPath / isDirectory 预判。
+	// roothide 的文件系统映射由 libroot 在调用层完成，stat 类接口不一定被完整覆盖，
+	// 预判一旦失败就会把真实存在的插件目录判掉，页面表现就是插件列表整片空白。
+	// 直接把全部候选交给枚举，枚举不到的目录自然贡献 0 条。
+	return [self possibleInjectionLibrariesPaths];
 }
 
 + (NSArray *)entriesOfDirectory:(NSString *)directory
