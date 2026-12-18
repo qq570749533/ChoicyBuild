@@ -68,18 +68,53 @@
 	return paths;
 }
 
++ (NSArray *)existingInjectionLibrariesPaths
+{
+	NSMutableArray *existing = [NSMutableArray new];
+	for (NSString *path in [self possibleInjectionLibrariesPaths]) {
+		BOOL isDirectory = NO;
+		if ([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] && isDirectory) {
+			[existing addObject:path];
+		}
+	}
+	return [existing copy];
+}
+
++ (NSArray *)entriesOfDirectory:(NSString *)directory
+{
+	if (directory.length == 0) return @[];
+
+	NSError *error = nil;
+	NSArray *entries = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[NSURL fileURLWithPath:directory isDirectory:YES]
+												   includingPropertiesForKeys:nil
+																	  options:0
+																		error:&error];
+	if (!entries) {
+		// URL 枚举在部分越狱环境（jbroot 虚拟路径 / 沙盒差异）下会失败，退回 path 枚举。
+		NSMutableArray *urls = [NSMutableArray new];
+		for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directory error:&error]) {
+			[urls addObject:[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:name]]];
+		}
+		entries = [urls copy];
+	}
+	return entries ?: @[];
+}
+
 + (NSString *)injectionLibrariesPath
 {
-	for (NSString *possibleInjectionLibrariesPath in [self possibleInjectionLibrariesPaths]) {
-		BOOL isDirectory = NO;
-		if ([[NSFileManager defaultManager] fileExistsAtPath:possibleInjectionLibrariesPath isDirectory:&isDirectory] && isDirectory) {
-			return possibleInjectionLibrariesPath;
+	NSArray *existing = [self existingInjectionLibrariesPaths];
+
+	// 关键：不能只取"第一个存在的目录"。roothide 下 /var/jb 常常存在但为空，
+	// 一旦命中它，插件列表就会整片空白（看起来像排除功能失效）。
+	// 这里优先返回真正读得到内容的那一个。
+	for (NSString *directory in existing) {
+		if ([self entriesOfDirectory:directory].count > 0) {
+			return directory;
 		}
 	}
 
-	// 这里不能抛异常：specifiers 构建过程中抛出会让整个页面直接失败（表现为列表全空白），
-	// 返回 nil 后由调用方降级成空列表，至少页面其余分组仍可正常显示。
-	return nil;
+	// 抛异常会让整个 specifiers 构建中断（页面全空白），改为返回 nil 由调用方降级。
+	return existing.firstObject;
 }
 
 + (BOOL)isTweakLibraryPath:(NSString *)path
@@ -120,37 +155,48 @@
 - (void)updateTweakList
 {
 	NSMutableArray *tweakListM = [NSMutableArray new];
+	NSMutableSet *seenDylibNames = [NSMutableSet new];
+	NSMutableArray *report = [NSMutableArray new];
 
-	NSURL *directoryURL = [CHPTweakList injectionLibrariesURL];
-	if (!directoryURL) {
-		HBLogDebugWeak(@"Choicy: unable to locate tweak directory, candidates: %@", [CHPTweakList possibleInjectionLibrariesPaths]);
-		self.tweakList = @[];
-		return;
-	}
+	NSArray *directories = [CHPTweakList existingInjectionLibrariesPaths];
 
-	NSError *enumerationError = nil;
-	NSArray *dynamicLibraries = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:directoryURL includingPropertiesForKeys:nil options:0 error:&enumerationError];
+	// 遍历所有存在的候选目录取并集：不同越狱（roothide / rootless / rootful）
+	// 插件可能落在其中任意一个，且可能有一个是存在但为空的空壳目录。
+	for (NSString *directory in directories) {
+		NSArray *entries = [CHPTweakList entriesOfDirectory:directory];
+		NSUInteger addedCount = 0;
 
-	if (!dynamicLibraries) {
-		// URL 枚举在部分越狱环境（jdroot 虚拟路径 / 沙盒差异）下会失败，退回 path 枚举再试一次。
-		HBLogDebugWeak(@"Choicy: contentsOfDirectoryAtURL failed for %@ (%@), retrying with path API", directoryURL.path, enumerationError);
-		NSMutableArray *urls = [NSMutableArray new];
-		for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:directoryURL.path error:&enumerationError]) {
-			[urls addObject:[directoryURL URLByAppendingPathComponent:name]];
-		}
-		dynamicLibraries = [urls copy];
-		HBLogDebugWeak(@"Choicy: path API returned %lu entries for %@ (%@)", (unsigned long)dynamicLibraries.count, directoryURL.path, enumerationError);
-	}
+		for (NSURL *URL in entries) {
+			if (![[URL pathExtension] isEqualToString:@"plist"]) continue;
 
-	for (NSURL *URL in dynamicLibraries) {
-		if ([[URL pathExtension] isEqualToString:@"plist"]) {
 			NSURL *dylibURL = [[URL URLByDeletingPathExtension] URLByAppendingPathExtension:@"dylib"];
-			if ([dylibURL checkResourceIsReachableAndReturnError:nil]) {
-				CHPTweakInfo *tweakInfo = [[CHPTweakInfo alloc] initWithDylibPath:dylibURL.path plistPath:URL.path];
-				[tweakListM addObject:tweakInfo];
-			}
+			if (![dylibURL checkResourceIsReachableAndReturnError:nil]) continue;
+
+			NSString *dylibName = [[dylibURL.path lastPathComponent] stringByDeletingPathExtension];
+			if ([seenDylibNames containsObject:dylibName]) continue;
+			[seenDylibNames addObject:dylibName];
+
+			CHPTweakInfo *tweakInfo = [[CHPTweakInfo alloc] initWithDylibPath:dylibURL.path plistPath:URL.path];
+			if (!tweakInfo) continue;
+			[tweakListM addObject:tweakInfo];
+			addedCount++;
 		}
+
+		[report addObject:[NSString stringWithFormat:@"%@ → %lu 条",
+					[directory stringByReplacingOccurrencesOfString:@"/var/containers/Bundle/tweaksupport" withString:@"$JBROOT"],
+					(unsigned long)addedCount]];
 	}
+
+	if (directories.count == 0) {
+		self.enumerationDiagnostics = [NSString stringWithFormat:@"未找到插件目录\njbroot: %@\n候选: %@",
+					JBROOT_PATH_NSSTRING(@"/Library/MobileSubstrate/DynamicLibraries"),
+					[CHPTweakList possibleInjectionLibrariesPaths]];
+	}
+	else {
+		self.enumerationDiagnostics = [report componentsJoinedByString:@"\n"];
+	}
+
+	HBLogDebugWeak(@"Choicy: tweak enumeration\n%@", self.enumerationDiagnostics);
 
 	[tweakListM sortUsingSelector:@selector(caseInsensitiveCompare:)];
 
