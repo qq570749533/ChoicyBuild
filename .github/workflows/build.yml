@@ -20,7 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         build_variant: [roothide]
-        runner: [macos-15, macos-26, macos-latest, xcode-27]
+        # 只留实测能稳定领到的池子；macos-26/xcode-27 排队严重，xlarge 无权限
+        runner: [macos-15, macos-latest]
 
     steps:
       - name: Checkout
