@@ -105,9 +105,7 @@ MachO *choicy_fat_find_preferred_slice(Fat *fat)
 		struct dyld_all_image_infos *allImageInfos = (void *)dyldInfo.all_image_info_addr;
 
 		_sharedCache = dsc_init_from_path_premapped(litehook_locate_dsc(), allImageInfos->sharedCacheSlide);
-		if (!_sharedCache) {
-			NSLog(@"WARNING: Failed initializing shared cache, dependencies will be inaccurate.");
-		}
+		// 共享缓存初始化失败属降级场景：依赖路径可能不准，静默处理，不再打印 WARNING 日志。
 	}
 	return self;
 }
