@@ -22,7 +22,13 @@ void log_string_list(const char *message, string_list_t *list);
 string_list_t *string_list_create_from_plist_array(plist_object_t *array);
 
 extern bool gShouldLog;
+// debug 日志条件编译：dlopen 热路径每调用打两条 os_log（参数求值 + 公开字符串），
+// 默认关闭，需要排查时以 -DCHOICY_DEBUG_LOG=1 构建。error 日志不受影响。
+#if CHOICY_DEBUG_LOG
 #define os_log_dbg(args ...) if (gShouldLog) os_log_with_type(OS_LOG_DEFAULT, OS_LOG_TYPE_DEBUG, args)
+#else
+#define os_log_dbg(args ...) ((void)0)
+#endif
 #define os_log_err(args ...) if (gShouldLog) os_log_with_type(OS_LOG_DEFAULT, OS_LOG_TYPE_ERROR, args)
 
 #endif
