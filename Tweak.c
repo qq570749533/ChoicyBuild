@@ -25,9 +25,6 @@
 #include <libgen.h>
 #include <os/log.h>
 #include <dlfcn.h>
-#include <pthread.h>
-#include <string.h>
-#include <limits.h>
 #include "ChoicyJbRoot.h"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -251,110 +248,36 @@ void load_process_info(void)
 	}
 }
 
-// dylib_is_tweak 结果缓存：每次 dlopen 原来都 access + 打开 + 解析同名 Filter
-// plist。按 plist 路径哈希缓存判定，stat 的 mtime/size/ino 任一变化即失效重解析；
-// plist 不存在也缓存（stat 失败记哨兵），文件后来出现时 stat 成功、签名不符自动重判。
-// 固定 512 槽开放寻址，表满时不写入（退化为逐次解析）；dlopen 可并发调用，全程持锁，
-// 解析也在锁内（解析只发生在首次/文件变更时，换取实现简单与结果一致）。
-#define kTweakCacheSlots 512
-typedef struct {
-	char *plistPath;
-	time_t mtimeSec;
-	long mtimeNsec;
-	off_t size;
-	ino_t ino;
-	bool exists;
-	bool isTweak;
-	bool used;
-} tweak_cache_entry_t;
-static tweak_cache_entry_t gTweakCache[kTweakCacheSlots];
-static pthread_mutex_t gTweakCacheLock = PTHREAD_MUTEX_INITIALIZER;
-
-static unsigned tweak_cache_hash(const char *str)
-{
-	unsigned hash = 5381;
-	for (const unsigned char *p = (const unsigned char *)str; *p; p++) {
-		hash = hash * 33 + *p;
-	}
-	return hash;
-}
-
-static bool dylib_is_tweak_uncached(const char *plistPath)
-{
-	bool isTweak = false;
-	if (access(plistPath, R_OK) == 0) {
-		plist_object_t *tweakPlist = plist_open(plistPath, NULL, 0);
-		if (tweakPlist) {
-			plist_object_t *filterDict = plist_dict_get_dict(tweakPlist, "Filter");
-			if (filterDict && plist_object_is_dict(filterDict)) {
-				for (uint16_t i = 0; i < plist_dict_get_count(filterDict); i++) {
-					plist_object_t *value = plist_dict_get_value_at_idx(filterDict, i);
-					if (plist_object_is_array(value)) {
-						if (plist_array_get_count(value) > 0) {
-							isTweak = true;
-							break;
-						}
-					}
-				}
-			}
-			plist_close(tweakPlist);
-		}
-	}
-	return isTweak;
-}
-
 bool dylib_is_tweak(const char *dylibPath)
 {
 	if (!dylibPath) return false;
-	if (!strstr(dylibPath, "/TweakInject/") && !strstr(dylibPath, "/MobileSubstrate/DynamicLibraries/")) {
-		return false;
-	}
 
-	// 固定缓冲替代 VLA：超长路径直接判非 tweak（原 VLA 有栈溢出风险）。
-	char plistPath[PATH_MAX];
-	size_t dylibPathLength = strlen(dylibPath);
-	if (dylibPathLength + 1 > sizeof(plistPath) || dylibPathLength < 6) return false;
-	memcpy(plistPath, dylibPath, dylibPathLength + 1);
-	memcpy(&plistPath[dylibPathLength - 5], "plist", 6);  // 只换 "dylib" 五字，保留点号
+	bool isTweak = false;
+	if (strstr(dylibPath, "/TweakInject/") || strstr(dylibPath, "/MobileSubstrate/DynamicLibraries/")) {
+		size_t dylibPathLength = strlen(dylibPath)+1;
+		char plistPath[dylibPathLength];
+		strcpy(plistPath, dylibPath);
+		strlcpy(&plistPath[dylibPathLength - 6], "plist", 6);
 
-	struct stat st;
-	bool exists = stat(plistPath, &st) == 0;
-
-	pthread_mutex_lock(&gTweakCacheLock);
-	unsigned slot = tweak_cache_hash(plistPath) % kTweakCacheSlots;
-	tweak_cache_entry_t *entry = NULL;
-	for (unsigned probe = 0; probe < kTweakCacheSlots; probe++) {
-		tweak_cache_entry_t *candidate = &gTweakCache[(slot + probe) % kTweakCacheSlots];
-		if (!candidate->used) { entry = candidate; break; }
-		if (!strcmp(candidate->plistPath, plistPath)) { entry = candidate; break; }
-	}
-	if (entry && entry->used && entry->exists == exists &&
-	    (!exists || (entry->mtimeSec == st.st_mtimespec.tv_sec &&
-	                 entry->mtimeNsec == st.st_mtimespec.tv_nsec &&
-	                 entry->size == st.st_size && entry->ino == st.st_ino))) {
-		bool cached = entry->isTweak;
-		pthread_mutex_unlock(&gTweakCacheLock);
-		return cached;
-	}
-
-	bool isTweak = exists ? dylib_is_tweak_uncached(plistPath) : false;
-	if (entry) {
-		if (!entry->used) {
-			entry->plistPath = strdup(plistPath);
-			if (entry->plistPath) entry->used = true;
-		}
-		if (entry->used) {
-			entry->exists = exists;
-			entry->isTweak = isTweak;
-			if (exists) {
-				entry->mtimeSec = st.st_mtimespec.tv_sec;
-				entry->mtimeNsec = st.st_mtimespec.tv_nsec;
-				entry->size = st.st_size;
-				entry->ino = st.st_ino;
+		if (access(plistPath, R_OK) == 0) {
+			plist_object_t *tweakPlist = plist_open(plistPath, NULL, 0);
+			if (tweakPlist) {
+				plist_object_t *filterDict = plist_dict_get_dict(tweakPlist, "Filter");
+				if (filterDict && plist_object_is_dict(filterDict)) {
+					for (uint16_t i = 0; i < plist_dict_get_count(filterDict); i++) {
+						plist_object_t *value = plist_dict_get_value_at_idx(filterDict, i);
+						if (plist_object_is_array(value)) {
+							if (plist_array_get_count(value) > 0) {
+								isTweak = true;
+								break;
+							}
+						}
+					}
+				}
+				plist_close(tweakPlist);
 			}
 		}
 	}
-	pthread_mutex_unlock(&gTweakCacheLock);
 	return isTweak;
 }
 
