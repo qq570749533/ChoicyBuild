@@ -42,6 +42,15 @@ done
 # control：以仓库 control 为准，统一架构与 Installed-Size
 # （staging DEBIAN 里的 postinst/postrm 保留并确保可执行）
 mkdir -p "$WORK/root/DEBIAN"
+# theos stage 不带 layout/DEBIAN（那是 make package/dm.pl 的活），维护脚本
+# 从仓库 layout/DEBIAN 补入，control 除外（下面以仓库 control 生成）。
+if [ -d layout/DEBIAN ]; then
+    for f in layout/DEBIAN/*; do
+        [ -f "$f" ] || continue
+        case "$(basename "$f")" in control) continue ;; esac
+        cp "$f" "$WORK/root/DEBIAN/"
+    done
+fi
 sed -e '/^Architecture:/d' -e '/^Installed-Size:/d' control > "$WORK/root/DEBIAN/control"
 printf 'Architecture: %s\n' "$ARCH" >> "$WORK/root/DEBIAN/control"
 printf 'Installed-Size: %s\n' "$(du -sk "$WORK/root" | cut -f1)" >> "$WORK/root/DEBIAN/control"
