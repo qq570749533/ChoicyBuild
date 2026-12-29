@@ -111,7 +111,9 @@
 		return;
 	}
 
-	if ([CHPMachoParser isMachoAtPath:executablePath]) {
+	// 不是 Mach-O 才报错；旧代码条件写反了（是 Mach-O 反而拒绝），
+	// 靠 isMachoAtPath 恒 NO 的桩才没把正常可执行文件全挡掉，两处须一起修。
+	if (![CHPMachoParser isMachoAtPath:executablePath]) {
 		[self showErrorMessage:localize(@"ERROR_FILE_NO_EXECUTABLE")];
 		return;
 	}

@@ -20,6 +20,9 @@
 
 #import "CHPMachoParser.h"
 
+#import <stdint.h>
+#import <string.h>
+
 #import <litehook.h>
 
 #import <Host.h>
@@ -89,6 +92,35 @@ MachO *choicy_fat_find_preferred_slice(Fat *fat)
 
 + (BOOL)isMachoAtPath:(NSString *)path
 {
+	if (!path.length) return NO;
+	// 只读文件头 4 字节 magic 判定，避免把整个二进制读进内存。
+	// 旧实现是恒 return NO 的桩：调用方据此校验「是否为可执行文件」，
+	// 校验永远不成立，任意文件都能被加进附加可执行文件列表。
+	NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+	if (!handle) return NO;
+	NSData *header = nil;
+	@try {
+		header = [handle readDataOfLength:4];
+	} @catch (NSException *exception) {
+		header = nil;
+	}
+	[handle closeFile];
+	if (header.length < 4) return NO;
+	// Mach-O / Fat 的 magic 及其字节序互换形式（原始字节序列）。
+	static const uint8_t magics[][4] = {
+		{0xFE, 0xED, 0xFA, 0xCE}, // MH_MAGIC
+		{0xCE, 0xFA, 0xED, 0xFE}, // MH_CIGAM
+		{0xFE, 0xED, 0xFA, 0xCF}, // MH_MAGIC_64
+		{0xCF, 0xFA, 0xED, 0xFE}, // MH_CIGAM_64
+		{0xCA, 0xFE, 0xBA, 0xBE}, // FAT_MAGIC
+		{0xBE, 0xBA, 0xFE, 0xCA}, // FAT_CIGAM
+		{0xCA, 0xFE, 0xBA, 0xBF}, // FAT_MAGIC_64
+		{0xBF, 0xBA, 0xFE, 0xCA}, // FAT_CIGAM_64
+	};
+	const uint8_t *bytes = header.bytes;
+	for (size_t i = 0; i < sizeof(magics) / sizeof(magics[0]); i++) {
+		if (memcmp(bytes, magics[i], 4) == 0) return YES;
+	}
 	return NO;
 }
 
