@@ -21,13 +21,10 @@ esac
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$project_dir"
 
-# ---- Install ldid & dpkg & make & xz ----------------------------------------
-# Homebrew's `make` formula ships the gmake binary required by the Theos
-# aggregate packaging step.
-brew update >/dev/null
-brew install ldid dpkg make
-echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-command -v gmake || { echo "error: gmake not found after installing make" >&2; exit 1; }
+# ---- 免 brew 工具链 -----------------------------------------------------------
+# macos-15-intel 入口不装 brew：系统 make 构建、codesign 代 ldid 签名、
+# scripts/pack-deb.sh 代 dpkg-deb 组装（tar + 手写 ar）。
+command -v make codesign python3 >/dev/null || { echo "error: make/codesign/python3 missing" >&2; exit 1; }
 
 # ---- Restore or install Theos ------------------------------------------------
 if [ ! -d /opt/theos ]; then
@@ -200,5 +197,16 @@ ls /opt/theos/lib/iphone/roothide/AltList.framework/AltList.tbd \
    /opt/theos/lib/iphone/rootless/AltList.framework/AltList.tbd
 ls /opt/theos/lib/iphone/roothide/AltList.framework/Headers/ATLApplicationListSubcontrollerController.h
 
-# ---- Build --------------------------------------------------------------------
-sh build.sh "$SCHEME"
+# ---- Build (stage + pack-deb, 免 dpkg-deb) -------------------------------------
+# 与 build.sh 的 roothide 分支等价，只是 make package（需 dpkg-deb/ldid）
+# 换成 make stage + scripts/pack-deb.sh；本地 build.sh 保持原样。
+if [ -f gen_asm.sh ]; then
+  printf '\nGenerating assembly stubs\n'
+  sh gen_asm.sh
+fi
+printf '\nBuilding %s\n' "$SCHEME"
+make clean THEOS_PACKAGE_SCHEME="$SCHEME"
+make stage THEOS_PACKAGE_SCHEME="$SCHEME" FINALPACKAGE=1 \
+  TARGET_CODESIGN=codesign "TARGET_CODESIGN_FLAGS=-f -s -"
+sh scripts/pack-deb.sh
+ls -l packages/

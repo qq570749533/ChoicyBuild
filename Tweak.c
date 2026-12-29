@@ -25,6 +25,12 @@
 #include <libgen.h>
 #include <os/log.h>
 #include <dlfcn.h>
+#include <pthread.h>
+#include <string.h>
+#include <limits.h>
+#include <sys/sysctl.h>
+#include <mach-o/dyld_images.h>
+#include <mach-o/loader.h>
 #include "ChoicyJbRoot.h"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -253,11 +259,14 @@ bool dylib_is_tweak(const char *dylibPath)
 	if (!dylibPath) return false;
 
 	bool isTweak = false;
-	if (strstr(dylibPath, "/TweakInject/") || strstr(dylibPath, "/MobileSubstrate/DynamicLibraries/")) {
-		size_t dylibPathLength = strlen(dylibPath)+1;
-		char plistPath[dylibPathLength];
-		strcpy(plistPath, dylibPath);
-		strlcpy(&plistPath[dylibPathLength - 6], "plist", 6);
+	if (string_has_suffix(dylibPath, ".dylib") &&
+	    (strstr(dylibPath, "/TweakInject/") || strstr(dylibPath, "/MobileSubstrate/DynamicLibraries/"))) {
+		// 固定缓冲替代 VLA：超长路径直接判非 tweak（原 VLA 长度来自外部路径）。
+		char plistPath[PATH_MAX];
+		size_t dylibPathLength = strlen(dylibPath);
+		if (dylibPathLength + 1 > sizeof(plistPath)) return false;
+		memcpy(plistPath, dylibPath, dylibPathLength + 1);
+		memcpy(&plistPath[dylibPathLength - 5], "plist", 6); // 只换 "dylib" 五字，保留点号
 
 		if (access(plistPath, R_OK) == 0) {
 			plist_object_t *tweakPlist = plist_open(plistPath, NULL, 0);
@@ -281,16 +290,30 @@ bool dylib_is_tweak(const char *dylibPath)
 	return isTweak;
 }
 
-bool should_load_dylib(const char *dylibPath)
+// 判定结果按完整路径记忆化：名单/偏好在进程生命周期内不变（改配置靠重启
+// 进程生效），同一 dylib 重复 dlopen 不再重解析 Filter plist、线性扫三名单、
+// 分配 basename。固定 512 槽开放寻址，表满时不写入（退化为逐次判定）；
+// dlopen 可并发调用，查表/写入持锁，判定本身在锁外。
+#define kDecisionCacheSlots 512
+typedef struct {
+	char *path;
+	bool allowed;
+	bool used;
+} decision_cache_entry_t;
+static decision_cache_entry_t gDecisionCache[kDecisionCacheSlots];
+static pthread_mutex_t gDecisionCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static unsigned decision_cache_hash(const char *str)
 {
-	if (!string_has_suffix(dylibPath, ".dylib")) return true;
+	unsigned hash = 5381;
+	for (const unsigned char *p = (const unsigned char *)str; *p; p++) {
+		hash = hash * 33 + *p;
+	}
+	return hash;
+}
 
-	char *dylibNameHeap = path_copy_basename(dylibPath);
-	char dylibName[strlen(dylibNameHeap)+1];
-	strcpy(dylibName, dylibNameHeap);
-	free(dylibNameHeap);
-
-	dylibName[strlen(dylibName)-6] = '\0';
+static bool should_load_dylib_uncached(const char *dylibPath, const char *dylibName)
+{
 
 	if (!strcmp(dylibName, "   Choicy")) return true;
 
@@ -346,6 +369,50 @@ bool should_load_dylib(const char *dylibPath)
 	return true;
 }
 
+bool should_load_dylib(const char *dylibPath)
+{
+	if (!dylibPath || !string_has_suffix(dylibPath, ".dylib")) return true;
+
+	pthread_mutex_lock(&gDecisionCacheLock);
+	unsigned slot = decision_cache_hash(dylibPath) % kDecisionCacheSlots;
+	decision_cache_entry_t *entry = NULL;
+	for (unsigned probe = 0; probe < kDecisionCacheSlots; probe++) {
+		decision_cache_entry_t *candidate = &gDecisionCache[(slot + probe) % kDecisionCacheSlots];
+		if (!candidate->used) { entry = candidate; break; }
+		if (!strcmp(candidate->path, dylibPath)) {
+			bool cached = candidate->allowed;
+			pthread_mutex_unlock(&gDecisionCacheLock);
+			return cached;
+		}
+	}
+	pthread_mutex_unlock(&gDecisionCacheLock);
+
+	// basename 去掉 ".dylib" 后缀，固定缓冲无分配无 VLA；超长名不可能命中
+	// 名单，按非 tweak 放行（与 dylib_is_tweak 的超长处理一致）。
+	const char *base = strrchr(dylibPath, '/');
+	base = base ? base + 1 : dylibPath;
+	size_t nameLength = strlen(base);
+	if (nameLength <= 6 || nameLength - 6 >= 256) return true;
+	char dylibName[256];
+	memcpy(dylibName, base, nameLength - 6);
+	dylibName[nameLength - 6] = '\0';
+
+	bool allowed = should_load_dylib_uncached(dylibPath, dylibName);
+
+	if (entry) {
+		pthread_mutex_lock(&gDecisionCacheLock);
+		if (!entry->used) {
+			entry->path = strdup(dylibPath);
+			if (entry->path) {
+				entry->allowed = allowed;
+				entry->used = true;
+			}
+		}
+		pthread_mutex_unlock(&gDecisionCacheLock);
+	}
+	return allowed;
+}
+
 void *(*dlopen_from_orig)(const char*, int, void *) = NULL;
 void *dlopen_from_hook(const char *path, int mode, void *lr)
 {
@@ -354,6 +421,7 @@ void *dlopen_from_hook(const char *path, int mode, void *lr)
 			return NULL;
 		}
 	}
+	if (!dlopen_from_orig) return NULL;
 	return dlopen_from_orig(path, mode, lr);
 }
 
@@ -365,6 +433,7 @@ void *dyld_dlopen_from_hook(const void *dyld, const char *path, int mode, void *
 			return NULL;
 		}
 	}
+	if (!dyld_dlopen_from_orig) return NULL;
 	return dyld_dlopen_from_orig(dyld, path, mode, lr);
 }
 
@@ -406,13 +475,67 @@ const struct mach_header *find_tweak_loader_mach_header(const char **pathOut)
 	return NULL;
 }
 
+// dyld 本体 __TEXT 范围（经 TASK_DYLD_INFO 取 dyldImageLoadAddress 再解析
+// mach header 的 __TEXT 段）。gAPIs/gDyld 槽位里的原函数指针应落在此范围内；
+// 取不到范围时返回 false，调用方跳过范围校验（不阻断已知可用路径）。
+static bool dyld_text_range(uintptr_t *startOut, uintptr_t *endOut)
+{
+	struct task_dyld_info info;
+	mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+	if (task_info(mach_task_self_, TASK_DYLD_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return false;
+	const struct dyld_all_image_infos *allInfos =
+		(const struct dyld_all_image_infos *)(uintptr_t)info.all_image_info_addr;
+	if (!allInfos || !allInfos->dyldImageLoadAddress) return false;
+	const struct mach_header_64 *header = (const struct mach_header_64 *)allInfos->dyldImageLoadAddress;
+	if (header->magic != MH_MAGIC_64) return false;
+	const uint8_t *cursor = (const uint8_t *)(header + 1);
+	for (uint32_t i = 0; i < header->ncmds; i++) {
+		const struct load_command *command = (const struct load_command *)cursor;
+		if (command->cmd == LC_SEGMENT_64) {
+			const struct segment_command_64 *segment = (const struct segment_command_64 *)cursor;
+			if (!strcmp(segment->segname, "__TEXT")) {
+				*startOut = (uintptr_t)header + (uintptr_t)segment->fileoff;
+				*endOut = *startOut + (uintptr_t)segment->filesize;
+				return *endOut > *startOut;
+			}
+		}
+		if (command->cmdsize == 0) break;
+		cursor += command->cmdsize;
+	}
+	return false;
+}
+
+// kern.osproductversion 解析 "18.4.1" -> major/minor；失败返回 false。
+static bool os_product_version(int *majorOut, int *minorOut)
+{
+	char version[32];
+	size_t size = sizeof(version);
+	if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0) != 0) return false;
+	version[sizeof(version) - 1] = '\0';
+	char *dot = strchr(version, '.');
+	if (!dot) return false;
+	*majorOut = atoi(version);
+	*minorOut = atoi(dot + 1);
+	return *majorOut > 0;
+}
+
 int dyld_hook_routine(void **dyld, int idx, void *hook, void **orig, uint16_t pacSalt)
 {
-	if (!dyld) return -1;
+	if (!dyld || !*dyld || idx < 0 || !hook || !orig) return -1;
 
 	__unused uint64_t dyldPacDiversifier = ((uint64_t)dyld & ~(0xFFFFull << 48)) | (0x63FAull << 48);
 	void **dyldFuncPtrs = ptrauth_auth_data(*dyld, ptrauth_key_process_independent_data, dyldPacDiversifier);
 	if (!dyldFuncPtrs) return -1;
+
+	// 写前校验槽位：有效 API 槽不应为空，且原指针应落在 dyld __TEXT 内。
+	// 下标若因 dyld 结构变化而错位，这里尽量在改写错误函数指针前拦下。
+	void *current = dyldFuncPtrs[idx];
+	if (!current) return -1;
+	uintptr_t textStart = 0, textEnd = 0;
+	if (dyld_text_range(&textStart, &textEnd)) {
+		uintptr_t stripped = (uintptr_t)ptrauth_strip(current, ptrauth_key_process_independent_code);
+		if (stripped < textStart || stripped >= textEnd) return -1;
+	}
 
 	if (vm_protect(mach_task_self_, (mach_vm_address_t)&dyldFuncPtrs[idx], sizeof(void *), false, VM_PROT_READ | VM_PROT_WRITE) == 0) {
 		uint64_t location = (uint64_t)&dyldFuncPtrs[idx];
@@ -456,26 +579,51 @@ __attribute__((constructor)) static void initializer(void)
 	if (gTweakInjectionDisabled || gAllowedTweaks || gDeniedTweaks || gGlobalDeniedTweaks) {
 		os_log_dbg("Initializing Choicy...");
 
-		void **dyld4ApisStruct = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gAPIsE");
-		if (dyld4ApisStruct) {
-			// iOS 18.4+
-			// dyld_dynamic_interpose is a stub, so apply the hooks by overwriting function pointers in gDyld
-			// This will catch *all* dlopen calls
+		// dyld 结构体下标是硬编码魔法数，只在已知 iOS 版本区间内使用；
+		// 区间外或任一 hook 失败时降级为不 hook 并记日志，绝不改写未经
+		// 校验的函数指针（结构变化时错位写入会让全进程崩溃）。
+		int osMajor = 0, osMinor = 0;
+		bool osKnown = os_product_version(&osMajor, &osMinor);
+		bool apisIndicesKnown = !osKnown || (osMajor == 18 && osMinor >= 4);
+		bool dyldIndicesKnown = !osKnown || (osMajor >= 15 && (osMajor < 18 || (osMajor == 18 && osMinor < 4)));
 
-			dyld_hook_routine(*dyld4ApisStruct, 13, (void *)&dyld_dlopen_hook, (void **)&dyld_dlopen_orig, 0xBF31);
-			dyld_hook_routine(*dyld4ApisStruct, 92, (void *)&dyld_dlopen_from_hook, (void **)&dyld_dlopen_from_orig, 0xD48C);
+		void **dyld4ApisStruct = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gAPIsE");
+		void **dyld4Struct = dyld4ApisStruct ? NULL :
+			litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gDyldE");
+		void **hookStruct = NULL;
+		int dlopenIdx = -1, dlopenFromIdx = -1;
+		if (dyld4ApisStruct && apisIndicesKnown) {
+			// iOS 18.4-18.x: gAPIs 下标 13/92
+			hookStruct = dyld4ApisStruct; dlopenIdx = 13; dlopenFromIdx = 92;
+		}
+		else if (dyld4Struct && dyldIndicesKnown) {
+			// iOS 15-18.3.1: gDyld 下标 14/97
+			hookStruct = dyld4Struct; dlopenIdx = 14; dlopenFromIdx = 97;
+		}
+
+		if (hookStruct) {
+			// dyld_dynamic_interpose is a stub, so apply the hooks by overwriting function pointers in gDyld/gAPIs
+			// This will catch *all* dlopen calls
+			int first = dyld_hook_routine(*hookStruct, dlopenIdx, (void *)&dyld_dlopen_hook, (void **)&dyld_dlopen_orig, 0xBF31);
+			int second = first == 0 ?
+				dyld_hook_routine(*hookStruct, dlopenFromIdx, (void *)&dyld_dlopen_from_hook, (void **)&dyld_dlopen_from_orig, 0xD48C) : -1;
+			if (first != 0 || second != 0) {
+				os_log_err("Choicy: dyld hook failed (dlopen=%d, dlopen_from=%d, iOS %d.%d); tweak filtering disabled in this process",
+					first, second, osMajor, osMinor);
+				if (first == 0) {
+					// 半成功回滚：恢复 dlopen 槽位，降级为完全不 hook。
+					void *restored = NULL;
+					dyld_hook_routine(*hookStruct, dlopenIdx, (void *)dyld_dlopen_orig, &restored, 0xBF31);
+					dyld_dlopen_orig = NULL;
+				}
+				dyld_dlopen_from_orig = NULL;
+			}
+		}
+		else if (dyld4ApisStruct || dyld4Struct) {
+			os_log_err("Choicy: dyld struct layout unknown for iOS %d.%d; tweak filtering disabled in this process",
+				osMajor, osMinor);
 		}
 		else {
-			void **dyld4Struct = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gDyldE");
-			if (dyld4Struct) {
-				// iOS 15-18.3.1
-				// dyld_dynamic_interpose is a stub, so apply the hooks by overwriting function pointers in gDyld
-				// This will catch *all* dlopen calls
-
-				dyld_hook_routine(*dyld4Struct, 14, (void *)&dyld_dlopen_hook, (void **)&dyld_dlopen_orig, 0xBF31);
-				dyld_hook_routine(*dyld4Struct, 97, (void *)&dyld_dlopen_from_hook, (void **)&dyld_dlopen_from_orig, 0xD48C);
-			}
-			else {
 				// iOS <=14
 				// gDyld does not exist yet, but dyld_dynamic_interpose still works, so use that
 				// This will only catch dlopen calls originating from the tweak loader
@@ -531,7 +679,6 @@ __attribute__((constructor)) static void initializer(void)
 				else {
 					os_log_dbg("Unable to find tweak loader");
 				}
-			}
 		}
 	}
 }

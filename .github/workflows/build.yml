@@ -14,15 +14,15 @@ jobs:
   build:
     name: Build (${{ matrix.build_variant }} / ${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     outputs:
       package_version: ${{ steps.bump.outputs.package_version }}
     strategy:
       fail-fast: false
       matrix:
         build_variant: [roothide]
-        # 只留实测能稳定领到的池子；macos-26/xcode-27 排队严重，xlarge 无权限
-        # 单跑 macos-latest：两个 job 抢同一池子只会互相排队
-        runner: [macos-latest]
+        # Intel 免 brew 入口（ci-build.sh 不装 brew，codesign+pack-deb.sh 打包）
+        runner: [macos-15-intel]
 
     steps:
       - name: Checkout
