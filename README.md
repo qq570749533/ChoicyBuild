@@ -1,13 +1,16 @@
 # Choicy
 
-An advanced tweak configurator!
+Choicy：按应用/进程单独启用或禁用插件注入的高级配置工具（thin arm64e / RootHide）
 
-## Features
-• Disable tweak injection individually for every process
+## 基本信息
 
-• Configure each tweak dylib individually for every process
+- 包名：`com.opa334.choicy`
+- 当前版本：`1.5.5-3`
+- 架构：`iphoneos-arm64e`
+- 依赖：`mobilesubstrate, com.opa334.altlist (>=1.0.4), preferenceloader`
+- 构建：GitHub Actions，Intel 免 brew（macos-15-intel）
 
-• Disable tweaks globally (with the ability to set exceptions for individual 
-processes)
+## 功能
 
-• Option for an application shortcut to launch the application with or without tweaks once
+- 按应用/进程单独启用或禁用插件注入。
+- 当前版 1.5.5-3 内容最新（版本号低于此前 1.5.5-6，认此版）。
