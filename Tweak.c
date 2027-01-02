@@ -29,8 +29,6 @@
 #include <string.h>
 #include <limits.h>
 #include <sys/sysctl.h>
-#include <mach-o/dyld_images.h>
-#include <mach-o/loader.h>
 #include "ChoicyJbRoot.h"
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -475,36 +473,6 @@ const struct mach_header *find_tweak_loader_mach_header(const char **pathOut)
 	return NULL;
 }
 
-// dyld 本体 __TEXT 范围（经 TASK_DYLD_INFO 取 dyldImageLoadAddress 再解析
-// mach header 的 __TEXT 段）。gAPIs/gDyld 槽位里的原函数指针应落在此范围内；
-// 取不到范围时返回 false，调用方跳过范围校验（不阻断已知可用路径）。
-static bool dyld_text_range(uintptr_t *startOut, uintptr_t *endOut)
-{
-	struct task_dyld_info info;
-	mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
-	if (task_info(mach_task_self_, TASK_DYLD_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return false;
-	const struct dyld_all_image_infos *allInfos =
-		(const struct dyld_all_image_infos *)(uintptr_t)info.all_image_info_addr;
-	if (!allInfos || !allInfos->dyldImageLoadAddress) return false;
-	const struct mach_header_64 *header = (const struct mach_header_64 *)allInfos->dyldImageLoadAddress;
-	if (header->magic != MH_MAGIC_64) return false;
-	const uint8_t *cursor = (const uint8_t *)(header + 1);
-	for (uint32_t i = 0; i < header->ncmds; i++) {
-		const struct load_command *command = (const struct load_command *)cursor;
-		if (command->cmd == LC_SEGMENT_64) {
-			const struct segment_command_64 *segment = (const struct segment_command_64 *)cursor;
-			if (!strcmp(segment->segname, "__TEXT")) {
-				*startOut = (uintptr_t)header + (uintptr_t)segment->fileoff;
-				*endOut = *startOut + (uintptr_t)segment->filesize;
-				return *endOut > *startOut;
-			}
-		}
-		if (command->cmdsize == 0) break;
-		cursor += command->cmdsize;
-	}
-	return false;
-}
-
 // kern.osproductversion 解析 "18.4.1" -> major/minor；失败返回 false。
 static bool os_product_version(int *majorOut, int *minorOut)
 {
@@ -527,15 +495,11 @@ int dyld_hook_routine(void **dyld, int idx, void *hook, void **orig, uint16_t pa
 	void **dyldFuncPtrs = ptrauth_auth_data(*dyld, ptrauth_key_process_independent_data, dyldPacDiversifier);
 	if (!dyldFuncPtrs) return -1;
 
-	// 写前校验槽位：有效 API 槽不应为空，且原指针应落在 dyld __TEXT 内。
-	// 下标若因 dyld 结构变化而错位，这里尽量在改写错误函数指针前拦下。
-	void *current = dyldFuncPtrs[idx];
-	if (!current) return -1;
-	uintptr_t textStart = 0, textEnd = 0;
-	if (dyld_text_range(&textStart, &textEnd)) {
-		uintptr_t stripped = (uintptr_t)ptrauth_strip(current, ptrauth_key_process_independent_code);
-		if (stripped < textStart || stripped >= textEnd) return -1;
-	}
+	// 写前校验槽位非空。注意不能校验原指针落在 dyld 本体 __TEXT 内：
+	// gDyld/gAPIs 的 dlopen 实现在 DSC 的 libdyld.dylib 里，不在 dyld
+	// 可执行文件内，此前加的范围校验必然失败、hook 被回滚，允许/拒绝
+	// 整体失效。下标正确性靠按 iOS 版本选结构体保证（见 initializer）。
+	if (!dyldFuncPtrs[idx]) return -1;
 
 	if (vm_protect(mach_task_self_, (mach_vm_address_t)&dyldFuncPtrs[idx], sizeof(void *), false, VM_PROT_READ | VM_PROT_WRITE) == 0) {
 		uint64_t location = (uint64_t)&dyldFuncPtrs[idx];
@@ -579,24 +543,24 @@ __attribute__((constructor)) static void initializer(void)
 	if (gTweakInjectionDisabled || gAllowedTweaks || gDeniedTweaks || gGlobalDeniedTweaks) {
 		os_log_dbg("Initializing Choicy...");
 
-		// dyld 结构体下标是硬编码魔法数，只在已知 iOS 版本区间内使用；
-		// 区间外或任一 hook 失败时降级为不 hook 并记日志，绝不改写未经
-		// 校验的函数指针（结构变化时错位写入会让全进程崩溃）。
+		// dyld 结构体下标是硬编码魔法数，按 iOS 版本选结构体与下标；
+		// 任一 hook 失败时回滚并降级为不 hook 并记日志。
 		int osMajor = 0, osMinor = 0;
 		bool osKnown = os_product_version(&osMajor, &osMinor);
-		bool apisIndicesKnown = !osKnown || (osMajor == 18 && osMinor >= 4);
-		bool dyldIndicesKnown = !osKnown || (osMajor >= 15 && (osMajor < 18 || (osMajor == 18 && osMinor < 4)));
-
+		// 两个结构体都查、按版本选：iOS 18.4+ 用 gAPIs，之前用 gDyld。
+		// gAPIs 符号在旧系统上也可能查得到，此前"查到 gAPIs 就不再查
+		// gDyld + 版本门控"会让 iOS 16 等系统两个都不 hook，过滤失效。
+		// 首选结构体缺失时回退到另一个（用其对应下标），不降级为不 hook。
 		void **dyld4ApisStruct = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gAPIsE");
-		void **dyld4Struct = dyld4ApisStruct ? NULL :
-			litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gDyldE");
+		void **dyld4Struct = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gDyldE");
+		bool preferApis = osKnown && (osMajor > 18 || (osMajor == 18 && osMinor >= 4));
 		void **hookStruct = NULL;
 		int dlopenIdx = -1, dlopenFromIdx = -1;
-		if (dyld4ApisStruct && apisIndicesKnown) {
-			// iOS 18.4-18.x: gAPIs 下标 13/92
+		if ((preferApis && dyld4ApisStruct) || (!dyld4Struct && dyld4ApisStruct)) {
+			// iOS 18.4+: gAPIs 下标 13/92
 			hookStruct = dyld4ApisStruct; dlopenIdx = 13; dlopenFromIdx = 92;
 		}
-		else if (dyld4Struct && dyldIndicesKnown) {
+		else if (dyld4Struct) {
 			// iOS 15-18.3.1: gDyld 下标 14/97
 			hookStruct = dyld4Struct; dlopenIdx = 14; dlopenFromIdx = 97;
 		}
@@ -618,10 +582,6 @@ __attribute__((constructor)) static void initializer(void)
 				}
 				dyld_dlopen_from_orig = NULL;
 			}
-		}
-		else if (dyld4ApisStruct || dyld4Struct) {
-			os_log_err("Choicy: dyld struct layout unknown for iOS %d.%d; tweak filtering disabled in this process",
-				osMajor, osMinor);
 		}
 		else {
 				// iOS <=14
